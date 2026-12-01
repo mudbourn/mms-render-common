@@ -159,13 +159,17 @@ public final class GeoModel {
         }
     }
 
-    /** Draws only the named bones and everything under them, posed as {@link #draw} poses them. */
+    /**
+     * Draws only the named bones and everything under them, posed as {@link #draw} poses them,
+     * leaving out the hidden bones and everything under those.
+     */
     public void drawSubtrees(PoseStack.Pose pose, VertexConsumer consumer, int light, int overlay, int color,
-                             Map<String, BonePose> poses, Collection<String> roots) {
+                             Map<String, BonePose> poses, Collection<String> roots, Collection<String> hidden) {
         boolean[] shown = new boolean[this.bones.size()];
         for (int i = 0; i < this.bones.size(); i++) {
             Bone bone = this.bones.get(i);
-            shown[i] = roots.contains(bone.name()) || bone.parent() >= 0 && shown[bone.parent()];
+            boolean parentShown = bone.parent() >= 0 && shown[bone.parent()];
+            shown[i] = !hidden.contains(bone.name()) && (roots.contains(bone.name()) || parentShown);
         }
         drawBones(pose, consumer, light, overlay, color, matrices(poses), shown);
     }

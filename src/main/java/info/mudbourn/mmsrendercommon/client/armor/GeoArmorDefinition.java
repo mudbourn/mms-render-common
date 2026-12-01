@@ -6,6 +6,7 @@ import info.mudbourn.mmsrendercommon.client.anim.GeoAnimationSpec;
 import info.mudbourn.mmsrendercommon.client.geo.GeoTexture;
 import net.minecraft.resources.Identifier;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -17,6 +18,8 @@ import java.util.Optional;
  *   "geo": "armoryofdestiny:geo/armor/winged_vengeance.geo.json",
  *   "texture": "armoryofdestiny:textures/item/armor/winged_vengeance.png",
  *   "translucent": true,
+ *   "dye_texture": "armoryofdestiny:textures/item/armor/winged_vengeance_overlay.png",
+ *   "hidden_bones": ["armorCapeEpicFight"],
  *   "animations": "armoryofdestiny:animations/armor/winged_vengeance.animation.json",
  *   "idle": "idle",
  *   "states": [{"when": "q.is_flying", "animation": "flying"}],
@@ -27,14 +30,19 @@ import java.util.Optional;
  * The textures are {@link GeoTexture}s, so a flipbook of frames is written as
  * {@code {"texture": ..., "frames": 4, "frame_ticks": 5}}. {@code emissive_texture} draws full
  * bright over the rest, {@code translucent} (default false) draws translucent rather than cutout,
- * and {@code attachments} places registered attachments on bones. The animation fields are those
- * of {@link GeoAnimationSpec}.
+ * {@code hidden_bones} lists bones left out along with everything under them, and
+ * {@code attachments} places registered attachments on bones. A {@code dye_texture} is drawn over
+ * the base texture, tinted by the worn stack's {@code dyed_color}, and only while the stack has
+ * one; the base texture then stays untinted, where without a {@code dye_texture} the dye tints
+ * the base texture itself. The animation fields are those of {@link GeoAnimationSpec}.
  */
 public record GeoArmorDefinition(Identifier geo,
                                  Optional<Identifier> slimGeo,
                                  GeoTexture texture,
                                  Optional<GeoTexture> slimTexture,
                                  Optional<GeoTexture> emissiveTexture,
+                                 Optional<GeoTexture> dyeTexture,
+                                 List<String> hiddenBones,
                                  boolean translucent,
                                  Map<String, Identifier> attachments,
                                  GeoAnimationSpec animation) {
@@ -46,6 +54,9 @@ public record GeoArmorDefinition(Identifier geo,
                     GeoTexture.CODEC.fieldOf("texture").forGetter(GeoArmorDefinition::texture),
                     GeoTexture.CODEC.optionalFieldOf("slim_texture").forGetter(GeoArmorDefinition::slimTexture),
                     GeoTexture.CODEC.optionalFieldOf("emissive_texture").forGetter(GeoArmorDefinition::emissiveTexture),
+                    GeoTexture.CODEC.optionalFieldOf("dye_texture").forGetter(GeoArmorDefinition::dyeTexture),
+                    Codec.STRING.listOf().optionalFieldOf("hidden_bones", List.of())
+                            .forGetter(GeoArmorDefinition::hiddenBones),
                     Codec.BOOL.optionalFieldOf("translucent", false).forGetter(GeoArmorDefinition::translucent),
                     Codec.unboundedMap(Codec.STRING, Identifier.CODEC)
                             .optionalFieldOf("attachments", Map.of())

@@ -20,6 +20,7 @@ import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.LightCoordsUtil;
@@ -49,9 +50,12 @@ final class GeoArmorRenderer implements ArmorRenderer {
             new Segment(EquipmentSlot.CHEST, "armorBody", model -> model.body, 0.0F, 0.0F),
             new Segment(EquipmentSlot.CHEST, "armorLeftArm", model -> model.leftArm, -5.0F, 2.0F),
             new Segment(EquipmentSlot.CHEST, "armorRightArm", model -> model.rightArm, 5.0F, 2.0F),
+            new Segment(EquipmentSlot.CHEST, "armorFrontCape", model -> model.body, 0.0F, 0.0F),
             new Segment(EquipmentSlot.LEGS, "armorLegsBody", model -> model.body, 0.0F, 0.0F),
             new Segment(EquipmentSlot.LEGS, "armorLeftLeg", model -> model.leftLeg, -2.0F, 12.0F),
             new Segment(EquipmentSlot.LEGS, "armorRightLeg", model -> model.rightLeg, 2.0F, 12.0F),
+            new Segment(EquipmentSlot.LEGS, "armorLeftLegCloth", model -> model.leftLeg, -2.0F, 12.0F),
+            new Segment(EquipmentSlot.LEGS, "armorRightLegCloth", model -> model.rightLeg, 2.0F, 12.0F),
             new Segment(EquipmentSlot.FEET, "armorLeftBoot", model -> model.leftLeg, -2.0F, 12.0F),
             new Segment(EquipmentSlot.FEET, "armorRightBoot", model -> model.rightLeg, 2.0F, 12.0F)
     );
@@ -116,14 +120,29 @@ final class GeoArmorRenderer implements ArmorRenderer {
         RenderType renderType = definition.translucent()
                 ? RenderTypes.entityTranslucent(texture)
                 : RenderTypes.armorCutoutNoCull(texture);
-        int color = ARGB.opaque(DyedItemColor.getOrDefault(stack, -1));
+        boolean overlayDye = definition.dyeTexture().isPresent();
+        int color = overlayDye ? -1 : ARGB.opaque(DyedItemColor.getOrDefault(stack, -1));
+        List<String> hidden = definition.hiddenBones();
         Map<String, Identifier> attachments = new HashMap<>(definition.attachments());
         attachments.keySet().removeIf(bone -> !model.inSubtrees(bone, bones));
 
         poseStack.pushPose();
         poseStack.translate(0.0F, 1.5F, 0.0F);
         poseStack.scale(-1.0F, -1.0F, 1.0F);
-        submit(collector, poseStack, renderType, model, poses, bones, light, color);
+        submit(collector, poseStack, renderType, model, poses, bones, hidden, light, color);
+        if (overlayDye && stack.has(DataComponents.DYED_COLOR)) {
+            submit(
+                    collector,
+                    poseStack,
+                    RenderTypes.armorCutoutNoCull(definition.dyeTexture().get().at(ticks)),
+                    model,
+                    poses,
+                    bones,
+                    hidden,
+                    light,
+                    ARGB.opaque(DyedItemColor.getOrDefault(stack, -1))
+            );
+        }
         definition.emissiveTexture().ifPresent(emissive -> submit(
                 collector,
                 poseStack,
@@ -131,11 +150,12 @@ final class GeoArmorRenderer implements ArmorRenderer {
                 model,
                 poses,
                 bones,
+                hidden,
                 LightCoordsUtil.FULL_BRIGHT,
                 -1
         ));
         if (stack.hasFoil()) {
-            submit(collector, poseStack, RenderTypes.armorCutoutNoCullGlint(texture), model, poses, bones, light, -1);
+            submit(collector, poseStack, RenderTypes.armorCutoutNoCullGlint(texture), model, poses, bones, hidden, light, -1);
         }
         GeoAnimations.submitAttachments(
                 attachments,
@@ -173,7 +193,7 @@ final class GeoArmorRenderer implements ArmorRenderer {
 
     private static void submit(SubmitNodeCollector collector, PoseStack poseStack, RenderType renderType,
                                GeoModel model, Map<String, BonePose> poses, List<String> bones,
-                               int light, int color) {
+                               List<String> hidden, int light, int color) {
         collector.submitCustomGeometry(
                 poseStack,
                 renderType,
@@ -184,7 +204,8 @@ final class GeoArmorRenderer implements ArmorRenderer {
                         OverlayTexture.NO_OVERLAY,
                         color,
                         poses,
-                        bones
+                        bones,
+                        hidden
                 )
         );
     }
