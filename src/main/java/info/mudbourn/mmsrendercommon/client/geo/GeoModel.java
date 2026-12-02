@@ -356,7 +356,7 @@ public final class GeoModel {
         Matrix4f rotation = cubeRotation(cube);
         for (Direction direction : FACE_ORDER) {
             GeoModelData.Face face = faceUv(cube.uv(), direction, size);
-            if (face == null) {
+            if (face == null || backOfFlatCube(direction, size)) {
                 continue;
             }
             Vector3f[] quadCorners = quadCorners(corners, direction, boxUv, mirror);
@@ -386,6 +386,12 @@ public final class GeoModel {
                         (float) Math.toRadians(-r[1]),
                         (float) Math.toRadians(-r[0]))
                 .translate(p[0], -p[1], -p[2]);
+    }
+
+    /** The negative face of a zero-thickness axis, which would z-fight the double-sided positive face. */
+    private static boolean backOfFlatCube(Direction direction, float[] size) {
+        float thickness = size[direction.getAxis().ordinal()];
+        return thickness == 0.0F && direction.getAxisDirection() == Direction.AxisDirection.NEGATIVE;
     }
 
     /** The face normal, flipped as GeckoLib flips it for mirrored cubes and inverted flat cubes. */
