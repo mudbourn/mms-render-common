@@ -84,7 +84,11 @@ final class GeoArmorRenderer implements ArmorRenderer {
     void draw(GeoArmorDefinition definition, PoseStack poseStack, SubmitNodeCollector collector,
               ItemStack stack, HumanoidRenderState state, EquipmentSlot slot, int light,
               HumanoidModel<HumanoidRenderState> contextModel) {
-        List<Segment> segments = SEGMENTS.stream().filter(segment -> segment.slot() == slot).toList();
+        // A part the wearer hides, such as the head in first person, hides its armor too.
+        List<Segment> segments = SEGMENTS.stream()
+                .filter(segment -> segment.slot() == slot)
+                .filter(segment -> segment.part().apply(contextModel).visible)
+                .toList();
         if (segments.isEmpty()) {
             return;
         }
