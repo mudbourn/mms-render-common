@@ -30,7 +30,9 @@ import java.util.Optional;
  * The textures are {@link GeoTexture}s, so a flipbook of frames is written as
  * {@code {"texture": ..., "frames": 4, "frame_ticks": 5}}. {@code emissive_texture} draws full
  * bright over the rest, {@code translucent} (default false) draws translucent rather than cutout,
- * {@code hidden_bones} lists bones left out along with everything under them, and
+ * {@code hidden_bones} lists bones left out along with everything under them, {@code keeps_hat}
+ * (default false) leaves the wearer's hat layer showing under a helmet that barely covers the
+ * head, and
  * {@code attachments} places registered attachments on bones. A {@code dye_texture} is drawn over
  * the base texture, tinted by the worn stack's {@code dyed_color}, and only while the stack has
  * one; the base texture then stays untinted, where without a {@code dye_texture} the dye tints
@@ -44,6 +46,7 @@ public record GeoArmorDefinition(Identifier geo,
                                  Optional<GeoTexture> dyeTexture,
                                  List<String> hiddenBones,
                                  boolean translucent,
+                                 boolean keepsHat,
                                  Map<String, Identifier> attachments,
                                  GeoAnimationSpec animation) {
 
@@ -58,6 +61,7 @@ public record GeoArmorDefinition(Identifier geo,
                     Codec.STRING.listOf().optionalFieldOf("hidden_bones", List.of())
                             .forGetter(GeoArmorDefinition::hiddenBones),
                     Codec.BOOL.optionalFieldOf("translucent", false).forGetter(GeoArmorDefinition::translucent),
+                    Codec.BOOL.optionalFieldOf("keeps_hat", false).forGetter(GeoArmorDefinition::keepsHat),
                     Codec.unboundedMap(Codec.STRING, Identifier.CODEC)
                             .optionalFieldOf("attachments", Map.of())
                             .forGetter(GeoArmorDefinition::attachments),

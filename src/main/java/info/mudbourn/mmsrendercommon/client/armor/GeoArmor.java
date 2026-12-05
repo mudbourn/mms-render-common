@@ -77,6 +77,16 @@ public final class GeoArmor {
         }
     }
 
+    /**
+     * Whether a helmet draws as a geo armor definition that leaves the wearer's hat layer
+     * showing. Call from the render thread.
+     */
+    public static boolean keepsHat(ItemStack stack) {
+        GeoArmorRenderer renderer = byAsset(stack, EquipmentSlot.HEAD);
+        GeoArmorDefinition definition = renderer == null ? null : renderer.definition();
+        return definition != null && definition.keepsHat();
+    }
+
     private static GeoArmorRenderer byAsset(ItemStack stack, EquipmentSlot slot) {
         Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
         if (equippable == null || equippable.slot() != slot || equippable.assetId().isEmpty()) {
