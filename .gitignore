@@ -11,3 +11,6 @@ run/
 !docs/*.md
 
 .claude/settings.local.json
+
+# Local art pipeline: scripts and their outputs stay off GitHub
+tools/
