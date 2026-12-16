@@ -61,11 +61,4 @@ def checkMixinPackages = tasks.register('checkMixinPackages', Exec) {
 
 tasks.named('build') { dependsOn checkMixinPackages }
 
-tasks.register("pruneOwnRunJar") {
-    doLast {
-        ["run/mods", "run/alice/mods", "run/bob/mods"].each { dir ->
-            delete fileTree(dir) { include "${project.base.archivesName.get()}-*.jar" }
-        }
-    }
-}
-tasks.withType(net.fabricmc.loom.task.RunGameTask).configureEach { dependsOn "pruneOwnRunJar" }
+apply from: "${providers.gradleProperty('mmsSiblingRoot').getOrElse('..')}/mms-pack/scripts/dev-mods.gradle"
