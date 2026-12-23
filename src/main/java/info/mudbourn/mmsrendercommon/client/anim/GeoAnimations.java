@@ -139,7 +139,7 @@ public final class GeoAnimations {
         ClientLevel level = minecraft.level;
         float partialTick = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
         long gameTime = level == null ? 0L : level.getGameTime();
-        float nowTicks = gameTime + partialTick;
+        double nowTicks = gameTime + (double) partialTick;
 
         Entity holder = context.holder();
         Instance instance = INSTANCES.computeIfAbsent(holder == null ? owner : holder, key -> new HashMap<>())
@@ -177,7 +177,7 @@ public final class GeoAnimations {
 
     private static void takeTrigger(Instance instance, Entity holder, GeoContext context,
                                     Map<String, GeoAnimation> animations, long gameTime,
-                                    float nowTicks, MolangScope scope) {
+                                    double nowTicks, MolangScope scope) {
         if (holder == null || context.slot() == null && context.display() != null) {
             return;
         }

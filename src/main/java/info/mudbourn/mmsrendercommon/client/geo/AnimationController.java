@@ -26,13 +26,13 @@ public final class AnimationController {
     private final float transitionTicks;
 
     private GeoAnimation base;
-    private float baseStart;
+    private double baseStart;
     private GeoAnimation oneShot;
-    private float oneShotStart;
+    private double oneShotStart;
     private Map<String, BonePose> blendFrom = Map.of();
-    private float blendStart;
+    private double blendStart;
     private GeoAnimation cueAnimation;
-    private float cueStart;
+    private double cueStart;
     private float cueTime;
     private final List<GeoAnimation.SoundCue> pendingCues = new ArrayList<>();
 
@@ -46,7 +46,7 @@ public final class AnimationController {
      * play-once {@link #trigger} starts when that ends; any other triggered animation is
      * replaced at once.
      */
-    public void play(GeoAnimation animation, float nowTicks, MolangScope scope) {
+    public void play(GeoAnimation animation, double nowTicks, MolangScope scope) {
         if (animation == this.base) {
             return;
         }
@@ -62,14 +62,14 @@ public final class AnimationController {
     }
 
     /** Plays an animation once over the base, restarting it if it is already playing. */
-    public void trigger(GeoAnimation animation, float nowTicks, MolangScope scope) {
+    public void trigger(GeoAnimation animation, double nowTicks, MolangScope scope) {
         beginBlend(nowTicks, scope);
         this.oneShot = animation;
         this.oneShotStart = nowTicks;
     }
 
     /** Stops everything and returns to the rest pose, blending out; safe to call every frame. */
-    public void stop(float nowTicks, MolangScope scope) {
+    public void stop(double nowTicks, MolangScope scope) {
         if (this.base == null && this.oneShot == null) {
             return;
         }
@@ -79,20 +79,20 @@ public final class AnimationController {
     }
 
     /** The animation currently driving the pose, or null at rest. */
-    public GeoAnimation current(float nowTicks) {
-        if (this.oneShot != null && !this.oneShot.finished((nowTicks - this.oneShotStart) / 20.0F)) {
+    public GeoAnimation current(double nowTicks) {
+        if (this.oneShot != null && !this.oneShot.finished((float) ((nowTicks - this.oneShotStart) / 20.0))) {
             return this.oneShot;
         }
         return this.base;
     }
 
     /** Every animated bone's pose this frame, keyed by canonical bone name. */
-    public Map<String, BonePose> sample(float nowTicks, MolangScope scope) {
+    public Map<String, BonePose> sample(double nowTicks, MolangScope scope) {
         expireOneShot(nowTicks, scope);
         Map<String, BonePose> target = sampleTarget(nowTicks, scope);
         float progress = this.transitionTicks <= 0.0F
                 ? 1.0F
-                : (nowTicks - this.blendStart) / this.transitionTicks;
+                : (float) ((nowTicks - this.blendStart) / this.transitionTicks);
         if (progress >= 1.0F) {
             this.blendFrom = Map.of();
         }
@@ -121,14 +121,14 @@ public final class AnimationController {
         return cues;
     }
 
-    private Map<String, BonePose> sampleTarget(float nowTicks, MolangScope scope) {
+    private Map<String, BonePose> sampleTarget(double nowTicks, MolangScope scope) {
         GeoAnimation playing = current(nowTicks);
         if (playing == null) {
             this.cueAnimation = null;
             return Map.of();
         }
-        float start = playing == this.oneShot ? this.oneShotStart : this.baseStart;
-        float seconds = (nowTicks - start) / 20.0F;
+        double start = playing == this.oneShot ? this.oneShotStart : this.baseStart;
+        float seconds = (float) ((nowTicks - start) / 20.0);
         trackCues(playing, start, seconds);
         Map<String, BonePose> poses = new HashMap<>();
         for (String bone : playing.animatedBones()) {
@@ -137,7 +137,7 @@ public final class AnimationController {
         return poses;
     }
 
-    private void trackCues(GeoAnimation playing, float start, float seconds) {
+    private void trackCues(GeoAnimation playing, double start, float seconds) {
         float now = playing.localTime(seconds);
         boolean restarted = playing != this.cueAnimation || start != this.cueStart;
         float from = restarted ? -1.0F : this.cueTime;
@@ -154,11 +154,11 @@ public final class AnimationController {
         this.cueTime = now;
     }
 
-    private void expireOneShot(float nowTicks, MolangScope scope) {
+    private void expireOneShot(double nowTicks, MolangScope scope) {
         if (this.oneShot == null || current(nowTicks) == this.oneShot) {
             return;
         }
-        float endTicks = this.oneShotStart + this.oneShot.length() * 20.0F;
+        double endTicks = this.oneShotStart + this.oneShot.length() * 20.0F;
         trackCues(this.oneShot, this.oneShotStart, this.oneShot.length());
         this.blendFrom = poseAtEnd(this.oneShot, scope);
         this.blendStart = endTicks;
@@ -166,7 +166,7 @@ public final class AnimationController {
         this.baseStart = endTicks;
     }
 
-    private void beginBlend(float nowTicks, MolangScope scope) {
+    private void beginBlend(double nowTicks, MolangScope scope) {
         this.blendFrom = sample(nowTicks, scope);
         this.blendStart = nowTicks;
     }
