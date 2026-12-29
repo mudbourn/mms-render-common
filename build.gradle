@@ -18,6 +18,10 @@ dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    compileOnly files(
+        "libs/26.3/PlayerAnimationLibMerged-1.2.9+mc.26.3.jar",
+        "libs/26.3/mocha-runtime-6.2.0.jar"
+    )
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -31,8 +35,6 @@ java {
 }
 
 processResources {
-    // declare the version as an input so bumping gradle.properties
-    // invalidates the task (expand values are not tracked automatically)
     inputs.property "mod_version", project.mod_version
     filesMatching("fabric.mod.json") {
         expand "version": project.mod_version
@@ -45,11 +47,6 @@ jar {
     }
 }
 
-// Mixin claims every class under a config's `package` and refuses to load
-// anything there as a normal class (IllegalClassLoadError). A plain helper put
-// in a mixin package compiles and packages cleanly and only explodes the first
-// time it is touched at runtime, as a class-load crash in production. Fail the
-// build instead.
 def checkMixinPackages = tasks.register('checkMixinPackages', Exec) {
     dependsOn tasks.named('jar')
     doFirst {

@@ -1,0 +1,15 @@
+{
+  "required": false,
+  "package": "info.mudbourn.mmsrendercommon.mixin.mobanimation",
+  "plugin": "info.mudbourn.mmsrendercommon.client.mobanimation.MobAnimationMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ItemInHandLayerAnimationMixin",
+    "LivingEntityAnimationMixin",
+    "LivingEntityRendererAnimationMixin",
+    "ModelFeatureRendererAnimationMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

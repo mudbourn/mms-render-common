@@ -1,6 +1,7 @@
 .gradle/
 build/
 /run
+/libs/
 
 .DS_Store
 *.pem
@@ -9,6 +10,7 @@ build/
 *.md
 !README.md
 !docs/*.md
+!src/main/resources/licenses/*.txt
 
 .claude/settings.local.json
 
