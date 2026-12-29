@@ -158,13 +158,9 @@ public final class GeoAnimation implements BoneAnimator {
         return sampleChannel(track.rotation(), localTime(seconds), scope, 0.0F);
     }
 
-    /** Seconds since start mapped onto the timeline: wrapped when looping, clamped otherwise. */
     float localTime(float seconds) {
-        if (this.length <= 0.0F) {
-            return 0.0F;
-        }
         if (this.loop == Loop.LOOP) {
-            return seconds % this.length;
+            return this.length <= 0.0F ? seconds : seconds % this.length;
         }
         return Math.min(seconds, this.length);
     }

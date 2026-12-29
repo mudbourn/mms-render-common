@@ -1,5 +1,13 @@
 package info.mudbourn.mmsrendercommon.client.geo;
 
+import info.mudbourn.mmsrendercommon.client.pack.SourcePacks;
+import net.minecraft.client.model.geom.PartPose;
+import net.minecraft.client.model.geom.builders.CubeDeformation;
+import net.minecraft.client.model.geom.builders.CubeListBuilder;
+import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.client.model.geom.builders.MeshDefinition;
+import net.minecraft.client.model.geom.builders.PartDefinition;
+import net.minecraft.resources.Identifier;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
@@ -12,34 +20,18 @@ import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.Optional;
 
-/**
- * Builds a {@link GeoModelData} by running the {@code createBodyLayer()} method of a compiled
- * vanilla-style entity model class.
- *
- * <p>The method is interpreted over its bytecode, so nothing of the class is loaded or
- * executed. Only straight-line code over the model builder calls is understood: constants,
- * {@code CubeDeformation}, {@code CubeListBuilder}, {@code PartPose}, {@code MeshDefinition},
- * {@code PartDefinition.addOrReplaceChild} and {@code LayerDefinition.create}. Anything else
- * throws rather than guessing.
- *
- * <p>Java model space (Y down, offsets from the parent part) maps to Bedrock space (Y up, feet
- * at zero) as geo files from Blockbench do: pivots are absolute, {@code y} becomes
- * {@code 24 - y}, and part rotations carry over in degrees. The head, arms and a root-level
- * {@code hat} follow the Bedrock humanoid rig: the head and arms hang from {@code body} and the
- * hat becomes {@code headwear} under {@code head}.
- */
 public final class JavaModelReader {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(JavaModelReader.class);
 
     private static final String BUILDERS = "net/minecraft/client/model/geom/builders/";
     private static final String CUBE_DEFORMATION = BUILDERS + "CubeDeformation";
@@ -50,67 +42,39 @@ public final class JavaModelReader {
     private static final String PART_POSE = "net/minecraft/client/model/geom/PartPose";
 
     private static final String BODY_LAYER = "createBodyLayer";
-    private static final String ROOT = "";
-    private static final Map<String, String> RENAMES = Map.of("hat", "headwear");
-    private static final Map<String, String> RIG_PARENTS = Map.of(
-            "head", "body",
-            "left_arm", "body",
-            "right_arm", "body",
-            "headwear", "head"
-    );
+    private static final String HAT = "hat";
+    private static final String HEAD = "head";
 
-    /** One cube as the Java builder records it. */
-    private record JavaCube(float u, float v, boolean mirror, float[] box, float grow) {}
-
-    /** A part pose: offset from the parent and rotation in radians. */
-    private record Pose(float x, float y, float z, float rx, float ry, float rz) {}
-
-    /** A constructed object that a {@code new} slot on the stack still refers to. */
     private static final class Pending {
 
         private Object value;
     }
 
-    private static final class Builder {
-
-        private final List<JavaCube> cubes = new ArrayList<>();
-        private float u;
-        private float v;
-        private boolean mirror;
-    }
-
-    private static final class Part {
-
-        private final String name;
-        private final Pose pose;
-        private final List<JavaCube> cubes;
-        private final Map<String, Part> children = new LinkedHashMap<>();
-
-        private Part(String name, Pose pose, List<JavaCube> cubes) {
-            this.name = name;
-            this.pose = pose;
-            this.cubes = cubes;
-        }
-    }
-
-    private record Layer(Part root, int width, int height) {}
-
     private JavaModelReader() {
     }
 
-    /** Reads the model {@code createBodyLayer()} of a class file builds, or throws when it cannot be understood. */
-    public static GeoModelData read(byte[] classFile) {
+    public static Optional<LayerDefinition> humanoid(Identifier classFile) {
+        try {
+            byte[] bytes = SourcePacks.read(classFile);
+            return bytes == null ? Optional.empty() : Optional.of(read(bytes));
+        } catch (RuntimeException exception) {
+            LOGGER.warn("Could not read model class {}", classFile, exception);
+            return Optional.empty();
+        }
+    }
+
+    private static LayerDefinition read(byte[] classFile) {
         ClassNode node = new ClassNode();
         new ClassReader(classFile).accept(node, ClassReader.SKIP_FRAMES);
         for (MethodNode method : node.methods) {
             if (method.name.equals(BODY_LAYER) && (method.access & Opcodes.ACC_STATIC) != 0) {
-                return convert(interpret(method));
+                return interpret(method);
             }
         }
         throw new IllegalArgumentException("No static " + BODY_LAYER + " in " + node.name);
     }
 
-    private static Layer interpret(MethodNode method) {
+    private static LayerDefinition interpret(MethodNode method) {
         Deque<Object> stack = new ArrayDeque<>();
         Map<Integer, Object> locals = new HashMap<>();
         for (AbstractInsnNode insn = method.instructions.getFirst(); insn != null; insn = insn.getNext()) {
@@ -121,7 +85,7 @@ public final class JavaModelReader {
             switch (insn) {
                 case InsnNode simple -> {
                     if (simple.getOpcode() == Opcodes.ARETURN) {
-                        return (Layer) unwrap(stack.pop());
+                        return (LayerDefinition) unwrap(stack.pop());
                     }
                     simpleInsn(simple.getOpcode(), stack);
                 }
@@ -167,57 +131,64 @@ public final class JavaModelReader {
 
     private static void constructed(String key, Object[] args, Pending target) {
         target.value = switch (key) {
-            case CUBE_DEFORMATION + ".<init>(F)V" -> args[0];
-            case MESH_DEFINITION + ".<init>()V" -> new Part(ROOT, new Pose(0, 0, 0, 0, 0, 0), List.of());
+            case CUBE_DEFORMATION + ".<init>(F)V" -> new CubeDeformation((Float) args[0]);
+            case MESH_DEFINITION + ".<init>()V" -> new MeshDefinition();
             default -> throw new IllegalArgumentException("Unsupported constructor " + key);
         };
     }
 
     private static Object call(String key, Object receiver, Object[] args) {
-        switch (key) {
-            case CUBE_LIST_BUILDER + ".create()L" + CUBE_LIST_BUILDER + ";":
-                return new Builder();
-            case CUBE_LIST_BUILDER + ".texOffs(II)L" + CUBE_LIST_BUILDER + ";":
-                ((Builder) receiver).u = (Integer) args[0];
-                ((Builder) receiver).v = (Integer) args[1];
-                return receiver;
-            case CUBE_LIST_BUILDER + ".mirror()L" + CUBE_LIST_BUILDER + ";":
-                ((Builder) receiver).mirror = true;
-                return receiver;
-            case CUBE_LIST_BUILDER + ".mirror(Z)L" + CUBE_LIST_BUILDER + ";":
-                ((Builder) receiver).mirror = (Integer) args[0] != 0;
-                return receiver;
-            case CUBE_LIST_BUILDER + ".addBox(FFFFFFL" + CUBE_DEFORMATION + ";)L" + CUBE_LIST_BUILDER + ";":
-                Builder builder = (Builder) receiver;
-                float[] box = new float[6];
-                for (int i = 0; i < 6; i++) {
-                    box[i] = (Float) args[i];
-                }
-                builder.cubes.add(new JavaCube(builder.u, builder.v, builder.mirror, box, (Float) args[6]));
-                return receiver;
-            case PART_POSE + ".offset(FFF)L" + PART_POSE + ";":
-                return new Pose((Float) args[0], (Float) args[1], (Float) args[2], 0, 0, 0);
-            case PART_POSE + ".offsetAndRotation(FFFFFF)L" + PART_POSE + ";":
-                return new Pose(
-                        (Float) args[0],
-                        (Float) args[1],
-                        (Float) args[2],
-                        (Float) args[3],
-                        (Float) args[4],
-                        (Float) args[5]
-                );
-            case MESH_DEFINITION + ".getRoot()L" + PART_DEFINITION + ";":
-                return receiver;
+        return switch (key) {
+            case CUBE_LIST_BUILDER + ".create()L" + CUBE_LIST_BUILDER + ";" -> CubeListBuilder.create();
+            case CUBE_LIST_BUILDER + ".texOffs(II)L" + CUBE_LIST_BUILDER + ";" ->
+                    ((CubeListBuilder) receiver).texOffs((Integer) args[0], (Integer) args[1]);
+            case CUBE_LIST_BUILDER + ".mirror()L" + CUBE_LIST_BUILDER + ";" ->
+                    ((CubeListBuilder) receiver).mirror();
+            case CUBE_LIST_BUILDER + ".mirror(Z)L" + CUBE_LIST_BUILDER + ";" ->
+                    ((CubeListBuilder) receiver).mirror((Integer) args[0] != 0);
+            case CUBE_LIST_BUILDER + ".addBox(FFFFFFL" + CUBE_DEFORMATION + ";)L" + CUBE_LIST_BUILDER + ";" ->
+                    ((CubeListBuilder) receiver).addBox(
+                            (Float) args[0],
+                            (Float) args[1],
+                            (Float) args[2],
+                            (Float) args[3],
+                            (Float) args[4],
+                            (Float) args[5],
+                            (CubeDeformation) args[6]
+                    );
+            case PART_POSE + ".offset(FFF)L" + PART_POSE + ";" ->
+                    PartPose.offset((Float) args[0], (Float) args[1], (Float) args[2]);
+            case PART_POSE + ".offsetAndRotation(FFFFFF)L" + PART_POSE + ";" ->
+                    PartPose.offsetAndRotation(
+                            (Float) args[0],
+                            (Float) args[1],
+                            (Float) args[2],
+                            (Float) args[3],
+                            (Float) args[4],
+                            (Float) args[5]
+                    );
+            case MESH_DEFINITION + ".getRoot()L" + PART_DEFINITION + ";" -> ((MeshDefinition) receiver).getRoot();
             case PART_DEFINITION + ".addOrReplaceChild(Ljava/lang/String;L" + CUBE_LIST_BUILDER
-                    + ";L" + PART_POSE + ";)L" + PART_DEFINITION + ";":
-                Part child = new Part((String) args[0], (Pose) args[2], ((Builder) args[1]).cubes);
-                ((Part) receiver).children.put(child.name, child);
-                return child;
-            case LAYER_DEFINITION + ".create(L" + MESH_DEFINITION + ";II)L" + LAYER_DEFINITION + ";":
-                return new Layer((Part) args[0], (Integer) args[1], (Integer) args[2]);
-            default:
-                throw new IllegalArgumentException("Unsupported call " + key);
+                    + ";L" + PART_POSE + ";)L" + PART_DEFINITION + ";" ->
+                    ((PartDefinition) receiver).addOrReplaceChild(
+                            (String) args[0],
+                            (CubeListBuilder) args[1],
+                            (PartPose) args[2]
+                    );
+            case LAYER_DEFINITION + ".create(L" + MESH_DEFINITION + ";II)L" + LAYER_DEFINITION + ";" ->
+                    humanoidLayer((MeshDefinition) args[0], (Integer) args[1], (Integer) args[2]);
+            default -> throw new IllegalArgumentException("Unsupported call " + key);
+        };
+    }
+
+    private static LayerDefinition humanoidLayer(MeshDefinition mesh, int width, int height) {
+        PartDefinition root = mesh.getRoot();
+        PartDefinition hat = root.getChild(HAT);
+        if (hat != null) {
+            root.getChild(HEAD).addOrReplaceChild(HAT, hat.transformed(pose -> PartPose.ZERO));
+            root.getChildren().removeIf(part -> part.getKey().equals(HAT));
         }
+        return LayerDefinition.create(mesh, width, height);
     }
 
     private static Object unwrap(Object value) {
@@ -228,58 +199,5 @@ public final class JavaModelReader {
         return new IllegalArgumentException(
                 "Unsupported instruction " + insn.getClass().getSimpleName() + " " + insn.getOpcode()
         );
-    }
-
-    private static GeoModelData convert(Layer layer) {
-        List<GeoModelData.Bone> bones = new ArrayList<>();
-        Set<String> names = new HashSet<>();
-        for (Part part : layer.root().children.values()) {
-            addBone(part, null, new float[] {0.0F, 0.0F, 0.0F}, bones, names);
-        }
-        return new GeoModelData(layer.width(), layer.height(), bones);
-    }
-
-    private static void addBone(Part part, String parent, float[] parentPivot, List<GeoModelData.Bone> out,
-                                Set<String> names) {
-        String name = RENAMES.getOrDefault(part.name, part.name);
-        String boneParent = parent == null ? RIG_PARENTS.get(name) : parent;
-        if (!names.add(name)) {
-            throw new IllegalArgumentException("Duplicate part name " + name);
-        }
-        Pose pose = part.pose;
-        float[] pivot = {parentPivot[0] + pose.x(), parentPivot[1] + pose.y(), parentPivot[2] + pose.z()};
-        float[] rotation = pose.rx() == 0.0F && pose.ry() == 0.0F && pose.rz() == 0.0F
-                ? null
-                : new float[] {
-                        (float) Math.toDegrees(pose.rx()),
-                        (float) Math.toDegrees(pose.ry()),
-                        (float) Math.toDegrees(pose.rz())
-                };
-        List<GeoModelData.Cube> cubes = new ArrayList<>();
-        for (JavaCube cube : part.cubes) {
-            cubes.add(new GeoModelData.Cube(
-                    new float[] {
-                            pivot[0] + cube.box()[0],
-                            24.0F - (pivot[1] + cube.box()[1] + cube.box()[4]),
-                            pivot[2] + cube.box()[2]
-                    },
-                    new float[] {cube.box()[3], cube.box()[4], cube.box()[5]},
-                    null,
-                    null,
-                    cube.grow(),
-                    cube.mirror(),
-                    new GeoModelData.BoxUv(cube.u(), cube.v())
-            ));
-        }
-        out.add(new GeoModelData.Bone(
-                name,
-                boneParent,
-                new float[] {pivot[0], 24.0F - pivot[1], pivot[2]},
-                rotation,
-                cubes
-        ));
-        for (Part child : part.children.values()) {
-            addBone(child, name, pivot, out, names);
-        }
     }
 }

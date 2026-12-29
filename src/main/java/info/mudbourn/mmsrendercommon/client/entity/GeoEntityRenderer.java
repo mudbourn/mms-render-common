@@ -25,16 +25,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Draws a living entity as a Bedrock geo model, from a {@link GeoEntityDefinition}.
- *
- * <p>Built on {@link LivingEntityRenderer}, so the entity turns, dies, flashes red when hurt and
- * shows its name as a vanilla mob does. The model itself is drawn by {@link GeoEntityLayer}s:
- * the texture, the emissive texture and the held items and attachments. A subclass adds its own
- * with {@link #addLayer}. Poses, scale and the shadow follow the definition, which is re-read
- * after every resource reload. {@code GeoTriggers.trigger(entity, animation)} plays a one-off
- * animation over the base one.
- */
 public class GeoEntityRenderer<T extends LivingEntity>
         extends LivingEntityRenderer<T, GeoEntityRenderState, EntityModel<GeoEntityRenderState>> {
 
@@ -43,11 +33,6 @@ public class GeoEntityRenderer<T extends LivingEntity>
     private final Identifier definition;
     private float flipDegrees = 90.0F;
 
-    /**
-     * A renderer for the definition at {@code assets/<ns>/geo_entity/<path>.json}.
-     *
-     * @param definition the definition id, {@code <ns>:<path>}
-     */
     public GeoEntityRenderer(EntityRendererProvider.Context context, Identifier definition) {
         super(context, new EntityModel<>(new ModelPart(List.of(), Map.of())) {}, 0.5F);
         this.definition = definition.withPath(path -> "geo_entity/" + path + ".json");
@@ -57,7 +42,6 @@ public class GeoEntityRenderer<T extends LivingEntity>
         addLayer(new GeoArmorLayer(this, context));
     }
 
-    /** The definition this renderer draws, or null when its file is missing or invalid. */
     public GeoEntityDefinition definition() {
         return GeoAssets.definition(this.definition, GeoEntityDefinition.CODEC);
     }
@@ -92,8 +76,21 @@ public class GeoEntityRenderer<T extends LivingEntity>
                 scope,
                 presetDriver(definition, partialTick)
         ));
-        definition.restRotations().forEach((bone, rotation) -> turn(poses, bone, rotation));
-        definition.headBone().ifPresent(bone -> lookWith(poses, bone, state.xRot, state.yRot));
+        definition.restRotations().forEach((bone, rotation) -> turn(
+                poses,
+                bone,
+                rotation.get(0),
+                rotation.get(1),
+                rotation.get(2)
+        ));
+        if (entity.deathTime == 0) {
+            definition.headBone().ifPresent(bone -> {
+                if (!definition.headKeepsAnimation()) {
+                    level(poses, bone);
+                }
+                turn(poses, bone, state.xRot, state.yRot);
+            });
+        }
         state.poses = poses;
 
         state.heldItems.keySet().retainAll(definition.heldItems().keySet());
@@ -137,7 +134,7 @@ public class GeoEntityRenderer<T extends LivingEntity>
     @Override
     protected void scale(GeoEntityRenderState state, PoseStack poseStack) {
         if (state.definition != null) {
-            float scale = state.definition.scale();
+            float scale = state.definition.scale() * state.ageScale;
             poseStack.scale(scale, scale, scale);
         }
     }
@@ -146,7 +143,7 @@ public class GeoEntityRenderer<T extends LivingEntity>
     protected float getShadowRadius(GeoEntityRenderState state) {
         float radius = state.definition == null ? this.shadowRadius : state.definition.shadowRadius();
         float scale = state.definition == null ? 1.0F : state.definition.scale();
-        return radius * scale * state.scale;
+        return radius * scale * state.scale * state.ageScale;
     }
 
     private static GeoDriver presetDriver(GeoEntityDefinition definition, float partialTick) {
@@ -167,21 +164,24 @@ public class GeoEntityRenderer<T extends LivingEntity>
         };
     }
 
-    private static void turn(Map<String, BonePose> poses, String bone, List<Float> degrees) {
+    protected static void turn(Map<String, BonePose> poses, String bone, float pitch, float yaw) {
+        turn(poses, bone, pitch, yaw, 0.0F);
+    }
+
+    private static void turn(Map<String, BonePose> poses, String bone, float pitch, float yaw, float roll) {
         BonePose animated = poses.getOrDefault(bone, BonePose.REST);
         float[] rotation = animated.rotation();
         poses.put(bone, new BonePose(
-                new float[] {rotation[0] + degrees.get(0), rotation[1] + degrees.get(1), rotation[2] + degrees.get(2)},
+                new float[] {rotation[0] + pitch, rotation[1] + yaw, rotation[2] + roll},
                 animated.position(),
                 animated.scale()
         ));
     }
 
-    private static void lookWith(Map<String, BonePose> poses, String bone, float pitch, float yaw) {
+    protected static void level(Map<String, BonePose> poses, String bone) {
         BonePose animated = poses.getOrDefault(bone, BonePose.REST);
-        float[] rotation = animated.rotation();
         poses.put(bone, new BonePose(
-                new float[] {rotation[0] - pitch, rotation[1] - yaw, rotation[2]},
+                new float[] {0.0F, 0.0F, animated.rotation()[2]},
                 animated.position(),
                 animated.scale()
         ));
@@ -196,7 +196,6 @@ public class GeoEntityRenderer<T extends LivingEntity>
         };
     }
 
-    // Shows a mob's name tag only the way vanilla mob renderers do.
     @Override
     protected boolean shouldShowName(T entity, double distanceSquared) {
         if (!super.shouldShowName(entity, distanceSquared)) {
